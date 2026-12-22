@@ -82,6 +82,11 @@ export class Sound {
     this.note(530,165,.23,.17,0,'triangle')
     this.noise(2900,390,.26,.12)
   }
+  tease() {
+    this.note(155,352,.102,.136,0,'triangle')
+    this.note(232,144,.157,.128,.108,'triangle')
+    this.noise(1100,380,.16,.07,.07)
+  }
   boom() {
     this.noise(4300,100,.46,.74,0,'lowpass')
     this.noise(1350,55,1.58,.96,.04,'lowpass',.06)

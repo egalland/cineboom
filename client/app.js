@@ -334,7 +334,10 @@ function waiting(){
   if(key===activePanel&&document.body.dataset.view==='waiting')return
   activePanel=key
   view('waiting')
-  $('#waiting').innerHTML=`<img class="mini-logo" src="./assets/cineboom.webp" alt="CinéBoom">
+  $('#waiting').innerHTML=`<div class="marquee">
+      <img class="mini-logo" src="./assets/cineboom.webp" alt="CinéBoom">
+      <button class="try-bomb" data-do="tease" aria-label="Taquiner la bombe"></button>
+    </div>
     <div class="room-top"><h2 class="divider">Code de la salle</h2>
     <div class="invite"><strong id="code">${code}</strong><button class="ghost" data-do="copy">${icon('copy')}Copier le lien</button></div>
     <p>Envoie le lien ou le code à tes amis.</p></div>
@@ -353,6 +356,8 @@ function waiting(){
       ${host?`<button class="cta" id="start" data-do="start" ${ready?'':'disabled'}>${icon('play')}${ready?'Lancer la partie':'En attente d’un joueur'}</button>`:`<p class="awaiting">${nameOf(player(state.host))} lancera la partie…</p>`}
       <button class="quiet" data-do="quit">Quitter la salle</button>
     </div>`
+  $('.try-bomb').append(stage)
+  animateTurn(player(state.me),'enter')
 }
 async function copyLink(){
   const url=location.origin+location.pathname+'#'+state.code
@@ -433,6 +438,7 @@ function credit(id){
 
 // L’animation est calculée sur l’horloge de rendu. La fin de la mèche vient du serveur.
 function timing(){
+  if(state.phase==='lobby')return {deadline:0,duration:0,reduced:settings.reduce,frozen:false}
   return {deadline:performance.now()+Math.max(0,state.deadline-(state.pausedAt||now())),
     duration:state.deadline-state.starts,reduced:settings.reduce,frozen:!!state.pausedAt}
 }
@@ -512,7 +518,10 @@ function receive(s){
     feedback('')
     score()
     if(live)turn()
-  } else if(!!previous?.pausedAt!==paused)scene?.update(timing())
+  } else {
+    if(!!previous?.pausedAt!==paused)scene?.update(timing())
+    if(previous.players.some((p,i)=>p.left!==s.players[i].left))score()
+  }
   clock()
 }
 function score(){
@@ -578,7 +587,7 @@ function clock(){
   const ratio=Math.max(0,Math.min(1,remain/(s.deadline-s.starts)))
   $('.fuse-track i').style.transform='scaleX('+ratio+')'
   if(time<s.starts){
-    const sec=Math.ceil((s.starts-time)/1000)
+    const sec=Math.min(3,Math.ceil((s.starts-time)/1000))
     if(sec!==count){
       count=sec
       $('#live').hidden=true
@@ -778,6 +787,11 @@ document.addEventListener('click',async e=>{
     case 'join':identify(true);break
     case 'reconnect':closeModal();invitation();break
     case 'copy':await copyLink();break
+    case 'tease':
+      scene?.tease()
+      sound.tease()
+      fx.burst('mini',stage)
+      break
     case 'kick':{
       const p=player(Number(id))
       if(p)showModal('kick','Retirer un joueur ?',`<p>${nameOf(p)} quittera la salle.</p><button class="cta" data-do="confirm-kick" data-id="${id}">Retirer</button><button class="quiet" data-do="close">Annuler</button>`)
@@ -843,8 +857,10 @@ answer.addEventListener('blur',viewport)
 window.visualViewport?.addEventListener('resize',viewport)
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||dialog.open)return
+  if(state&&!sound.ctx)sound.unlock()
   if(e.key==='Escape'&&state?.phase==='play'){e.preventDefault();pause()}
 })
+document.addEventListener('pointerdown',()=>{if(state&&!sound.ctx)sound.unlock()},{passive:true})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
     if(room?.local&&state?.phase==='play'&&!state.pausedAt){closeModal();pause()}

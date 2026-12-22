@@ -188,6 +188,9 @@ export function advance(s,now){
 }
 function leave(s,p,now){
   if(s.phase==='lobby')s.players=s.players.filter(u=>u!==p)
+  // Le classement est figé au coup de sifflet. Un départ après la victoire
+  // transfère la salle sans effacer le podium des joueurs restants.
+  else if(s.phase==='result'&&s.winner)p.left=true
   else {
     p.left=true
     if(p.hp>0){p.hp=0;s.order.unshift(p.id)}
@@ -197,8 +200,11 @@ function leave(s,p,now){
       s.phase='result'
       s.event={kind:'leave',who:p.id,at:now}
       s.pausedAt=0
-    } else if(s.active===p.id&&s.phase==='play')s.active=next(s,p.id)
-    s.turn++
+      s.turn++
+    } else if(s.active===p.id&&s.phase==='play'){
+      s.active=next(s,p.id)
+      s.turn++
+    }
   }
   if(s.host===p.id)s.host=s.players.find(u=>!u.left)?.id||0
 }

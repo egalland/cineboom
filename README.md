@@ -47,7 +47,7 @@ Ouvre [le serveur local](http://127.0.0.1:48177/). Deux fenêtres de navigateur 
 - [client/theater.js](client/theater.js) dessine le pelage, les yeux, la bombe, les étincelles, les projections et le lettrage en 3D. Si WebGL 2 manque, une animation en sprites prend le relais. Les bruitages sont synthétisés avec Web Audio.
 - [build.mjs](build.mjs) assemble le module Worker et ses fichiers dans `dist`. En production il faut un hébergement compatible Workers avec une base D1 liée sous le nom `DB` et la migration [drizzle/0000_rooms.sql](drizzle/0000_rooms.sql). Les identifiants de déploiement restent hors du dépôt public.
 
-Une partie en ligne ne se met pas en pause quand un joueur ouvre un menu. L’hôte peut lancer la manche suivante immédiatement. Les autres joueurs le peuvent après cinq secondes. Si l’hôte disparaît, un autre joueur présent peut reprendre la salle au bout de 46 secondes. En mode sur écran partagé, la pause suspend la mèche.
+Dans la salle, touche la bombe 3D pour la taquiner en attendant les autres. Une partie en ligne continue quand un joueur ouvre un menu. L’hôte peut lancer la manche suivante immédiatement. Les autres joueurs le peuvent après cinq secondes. Si l’hôte disparaît, un autre joueur présent peut reprendre la salle au bout de 46 secondes. Un départ en cours de manche conserve la mèche et la saisie des autres. Le classement reste disponible si le gagnant part. En mode sur écran partagé, la pause suspend la mèche.
 
 ## Données et images
 
