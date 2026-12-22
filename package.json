@@ -1,0 +1,8 @@
+{
+  "name": "cineboom",
+  "description": "Jeu de cinéma de 2 à 8 joueurs, en ligne ou sur le même écran",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "test": "node --test", "build": "node build.mjs", "start": "node build.mjs && node preview.mjs" }
+}

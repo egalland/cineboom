@@ -1,0 +1,9 @@
+/dist/
+/node_modules/
+*.blend1
+*.log
+.env
+.env.*
+__pycache__/
+.DS_Store
+Thumbs.db

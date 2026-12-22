@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#160c34">
+  <meta name="description" content="Joue en ligne de 2 à 8. Écris un film ou un acteur, passe la bombe, et trouve la dernière réponse principale pour gagner une vie.">
+  <title>CinéBoom — Passe la bombe !</title>
+  <meta property="og:title" content="CinéBoom">
+  <meta property="og:description" content="Une bombe, des films, des amis. Qui aura le dernier mot ?">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://cineboom.emmanuel-galland117.chatgpt.site/assets/cineboom.webp">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="preload" href="./assets/cineboom.webp" as="image">
+  <link rel="preload" href="./assets/outfit-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/lilita-one-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./party.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body data-view="lobby">
+  <div class="decor" aria-hidden="true">
+    <div class="rays"></div><div class="dots"></div>
+    <div id="twinkles"></div>
+    <div class="props">
+      <img class="prop popcorn" src="./assets/popcorn.webp" alt="">
+      <img class="prop reel" src="./assets/reel.webp" alt="">
+    </div>
+    <div class="danger"></div>
+  </div>
+  <canvas id="effects" aria-hidden="true"></canvas>
+  <header>
+    <button class="tool wide" id="rules" data-do="rules"><i data-icon="book"></i>Règles<span class="extra"> du jeu</span></button>
+    <button class="tool wide" id="pause" data-do="pause" hidden><i data-icon="pause"></i>Pause</button>
+    <button class="tool wide" id="home" data-do="home" hidden><i data-icon="home"></i>Accueil</button>
+    <div class="tools">
+      <button class="tool" id="audio" data-do="sound" aria-label="Couper le son" title="Couper le son"><i data-icon="volume"></i></button>
+      <button class="tool" id="expand" data-do="fullscreen" aria-label="Plein écran" title="Plein écran" hidden><i data-icon="expand"></i></button>
+      <button class="tool" id="gear" data-do="settings" aria-label="Réglages de la partie" title="Réglages de la partie"><i data-icon="gear"></i></button>
+    </div>
+  </header>
+  <main>
+    <section id="lobby" class="view">
+      <div class="brand">
+        <h1 class="wordmark"><img src="./assets/cineboom.webp" fetchpriority="high" width="2172" height="724" alt="CinéBoom"><span id="spark" aria-hidden="true"></span></h1>
+        <p class="slogan">Trouve la réponse, passe la bombe<span> !</span></p>
+      </div>
+      <section class="modes" aria-labelledby="mode-title">
+        <h2 class="divider" id="mode-title">Mode de jeu</h2>
+        <div class="mode-list" role="group" aria-labelledby="mode-title">
+          <button class="mode" data-do="mode" data-mode="film" aria-pressed="true">
+            <span class="check" aria-hidden="true"><i data-icon="check"></i></span>
+            <img class="asset" src="./assets/clap.webp" alt="">
+            <strong>Trouve le film</strong><small>À partir d’un acteur</small>
+          </button>
+          <button class="mode" data-do="mode" data-mode="actor" aria-pressed="false">
+            <span class="check" aria-hidden="true"><i data-icon="check"></i></span>
+            <img class="asset" src="./assets/star.webp" alt="">
+            <strong>Trouve l’acteur</strong><small>À partir d’un film</small>
+          </button>
+          <button class="mode" data-do="mode" data-mode="mix" aria-pressed="false">
+            <span class="check" aria-hidden="true"><i data-icon="check"></i></span>
+            <img class="asset" src="./assets/dice.webp" alt="">
+            <strong>Mix surprise</strong><small>Les deux sens</small>
+          </button>
+        </div>
+      </section>
+      <section id="online-profile" class="cast" aria-labelledby="avatar-title">
+        <h2 class="divider" id="avatar-title">Ton avatar</h2>
+        <div id="skins"></div>
+      </section>
+      <div id="online-start" class="start">
+        <div class="duo">
+          <button class="cta" id="create" data-do="create"><i data-icon="plus"></i>Créer une salle</button>
+          <button class="cta secondary" id="join" data-do="join"><i data-icon="ticket"></i>Rejoindre</button>
+        </div>
+        <button class="quiet local-link" data-do="local"><i data-icon="screen"></i>Jouer sur le même écran</button>
+      </div>
+      <section class="cast" id="local-profile" aria-labelledby="players-title" hidden>
+        <h2 class="divider" id="players-title">Joueurs <span class="counter" id="total">4</span></h2>
+        <div id="players"></div>
+      </section>
+      <div class="start" id="local-start" hidden>
+        <button class="cta" id="play" data-do="play"><i data-icon="play"></i>Lancer la partie</button>
+        <button class="quiet local-link" data-do="online"><i data-icon="globe"></i>Jouer en ligne</button>
+      </div>
+    </section>
+    <section id="waiting" class="view" aria-label="Salle d’attente" hidden></section>
+    <section id="playfield" class="view" aria-label="Partie" hidden>
+      <h2 class="round-label" id="round"></h2>
+      <div class="stage-block">
+        <div id="stage" aria-hidden="true"></div>
+        <h2 id="who"></h2>
+      </div>
+      <div class="live" id="live" hidden>
+        <div id="prompt"></div>
+        <div id="submitted"></div>
+        <form id="answer-form" autocomplete="off">
+          <label for="answer" class="sr">Ta réponse</label>
+          <input id="answer" placeholder="Ta réponse…" type="text" enterkeyhint="send" maxlength="110" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false">
+          <button id="send" class="cta" type="submit" aria-label="Valider la réponse"><i data-icon="check"></i><span>Valider</span></button>
+        </form>
+        <p id="feedback" aria-live="polite"></p>
+      </div>
+      <div id="score" aria-label="Vies des joueurs"></div>
+    </section>
+    <section id="result" class="view" hidden></section>
+  </main>
+  <div id="connection" role="status" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <div id="announce" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <noscript>Active JavaScript pour jouer à CinéBoom.</noscript>
+</body>
+</html>
