@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
-import {advance, catalog, command, createGame, defaultOptions, enter, normalize, project, tempos} from '../client/engine.js'
+import {advance, catalog, categories, command, createGame, defaultOptions, enter, intermission, normalize, project, tempos} from '../client/engine.js'
 import {portraits,covers} from '../client/images.js'
 import {endpoint,online,storage} from '../worker/api.js'
 import {Online} from '../client/rooms.js'
@@ -19,22 +19,29 @@ function init(mode='actor',lives=2,count=2){
   return s
 }
 const guess=(s,text,who=s.active,t=s.starts+2)=>command(s,bank,who,{action:'answer',turn:s.turn,text},t)
-const nextRound=s=>command(s,bank,s.host,{action:'next',turn:s.turn},s.event.at+40,()=>0)
+function nextRound(s){
+  const at=s.event.at+intermission
+  assert.equal(advance(s,at-1,bank),false)
+  assert.equal(advance(s,at,bank,()=>0),true)
+  assert.equal(advance(s,at,bank),false)
+}
 test('Toutes les réponses principales et secondaires sont saisissables sans ambiguïté',()=>{
   let total=0
   for(const [id,q] of bank.byId){
-    assert.ok(nameOf(id))
-    assert.ok(q.main.length>=2&&q.main.length<=6)
+    assert.ok(nameOf(q.id))
+    assert.ok(q.main.length>=(q.type==='actor'?2:5))
+    if(q.type==='actor')assert.ok(q.main.length<=6)
+    else assert.equal(q.extra.length,0)
     assert.equal(new Set([...q.main,...q.extra]).size,q.main.length+q.extra.length)
     for(const answer of [...q.main,...q.extra]){
       const hit=bank.check(q,nameOf(answer))
-      assert.equal(hit.id,answer,nameOf(id)+' → '+nameOf(answer))
+      assert.equal(hit.id,answer,nameOf(q.id)+' → '+nameOf(answer))
       assert.equal(hit.main,q.main.includes(answer))
       total++
     }
   }
-  assert.equal(bank.byId.size,data.sets.film.length+data.sets.actor.length)
-  assert.ok(total>24000)
+  assert.equal(bank.byId.size,Object.values(data.sets).reduce((n,rows)=>n+rows.length,0))
+  assert.ok(total>30000)
 })
 test('Les affiches sont attribuées, les crédits référencent des fichiers sur Wikimedia Commons',()=>{
   for(const [id] of data.sets.actor)assert.ok(Number.isInteger(covers[id])&&covers[id]>=0&&covers[id]<48)
@@ -82,13 +89,13 @@ test('Une seule mèche et une seule question y compris après un rôle secondair
   assert.equal(s.active,2)
 })
 test('La dernière réponse principale donne une vie au bon joueur, même au-delà de trois vies',()=>{
-  for(const mode of ['actor','film']){
+  for(const mode of categories){
     const s=init(mode,3,3),q=bank.byId.get(s.qid)
     const {deadline}=s
     let last
     for(const id of q.main){
       assert.equal(s.phase,'play')
-      assert.equal(s.qid,q.id)
+      assert.equal(s.qid,q.key)
       assert.equal(s.deadline,deadline)
       last=s.active
       guess(s,nameOf(id))
@@ -98,11 +105,11 @@ test('La dernière réponse principale donne une vie au bon joueur, même au-del
     assert.equal(s.event.who,last)
     assert.equal(s.event.kind,'bonus')
     assert.equal(project(s,bank,last,deadline).missed.length,0)
-    assert.equal(advance(s,deadline+1),false)
+    assert.equal(advance(s,s.event.at+1,bank),false)
     nextRound(s)
     assert.equal(s.active,last%3+1)
     assert.equal(s.round,2)
-    assert.notEqual(s.qid,q.id)
+    assert.notEqual(s.qid,q.key)
     assert.equal(s.answers.length,0)
   }
 })
@@ -123,7 +130,7 @@ test('Explosion exacte, aucune double pénalité, élimination, podium et nouvel
   advance(s,s.deadline)
   assert.equal(s.winner,1)
   assert.deepEqual(s.order,[3,2])
-  assert.throws(()=>nextRound(s))
+  assert.equal(advance(s,s.event.at+intermission+6000,bank),false)
   command(s,bank,1,{action:'lobby'},s.deadline+200)
   command(s,bank,1,{action:'start'},s.deadline+400)
   assert.ok(s.players.every(p=>p.hp===1&&p.points===0))
@@ -138,18 +145,19 @@ test('Pause limitée au jeu sur écran partagé, sans perdre de temps',()=>{
   command(s,bank,1,{action:'resume'},s.starts+75300,Math.random,true)
   assert.equal(s.deadline,end+75000)
 })
-test('Le mix change les deux sens et garde les questions uniques pendant le cycle',()=>{
+test('Le mix alterne les quatre catégories sans répétition avant épuisement',()=>{
   const s=init('mix',3)
   const seen=new Set(),modes=[]
   for(let i=0;i<60;i++){
     const q=bank.byId.get(s.qid)
-    assert.equal(seen.has(q.id),false)
-    seen.add(q.id)
+    assert.equal(seen.has(q.key),false)
+    seen.add(q.key)
+    assert.notEqual(modes.at(-1),q.type)
     modes.push(q.type)
     for(const id of q.main)guess(s,nameOf(id))
     nextRound(s)
   }
-  assert.equal(modes.filter(x=>x==='film').length,30)
+  for(let i=0;i<60;i+=4)assert.deepEqual(new Set(modes.slice(i,i+4)),new Set(categories))
   assert.equal(tempos[s.settings.tempo][0],s.deadline-s.starts)
 })
 test('Noms, doublons, huit avatars et réglages de salle',()=>{
@@ -197,7 +205,7 @@ test('Le podium et la revanche survivent au départ du gagnant',()=>{
   assert.equal(s.winner,1)
   assert.deepEqual(s.event,before)
   assert.equal(s.host,2)
-  assert.throws(()=>nextRound(s))
+  assert.equal(advance(s,s.event.at+intermission+6000,bank),false)
   command(s,bank,2,{action:'lobby'},s.deadline+1500)
   assert.equal(s.players.length,1)
   enter(s,profile(2))
@@ -258,15 +266,32 @@ test('Deux requêtes en concurrence ne peuvent jamais valider le même tour deux
   assert.equal((await send(2,'sync',{revision:s.revision})).same,true)
   // Même avec la mèche la plus longue, l’hôte reste connecté dans ce scénario.
   tick(s.deadline-4000)
+  // Les deux présences sont fraîches. La seule écriture à comparer sera la transition.
   await send(1,'sync')
+  await send(2,'sync')
   tick(s.deadline)
   const after=await send(s.active,'answer',{turn:s.turn,text:nameOf(q.main.at(-1))})
   assert.equal(after.event.kind,'boom')
   assert.equal(after.event.who,s.active)
   assert.equal(after.answers.length,1)
   await assert.rejects(send(2,'next',{turn:after.turn}))
-  tick(s.deadline+6000)
-  assert.equal((await send(2,'next',{turn:after.turn})).round,2)
+  assert.equal(after.resumeAt,after.event.at+intermission)
+  tick(after.resumeAt-1)
+  assert.equal((await send(1,'sync')).phase,'result')
+  tick(after.resumeAt)
+  const [a,b]=await Promise.all([send(1,'sync'),send(2,'sync')])
+  assert.equal(a.round,2)
+  assert.equal(b.round,2)
+  assert.equal(a.revision,b.revision)
+  assert.equal(a.turn,after.turn+1)
+  assert.equal(b.turn,a.turn)
+  assert.equal(a.revision,after.revision+1)
+  assert.equal(a.deadline,b.deadline)
+  assert.deepEqual(a.question,b.question)
+  assert.notEqual(a.question.id,start.question.id)
+  assert.equal(a.answers.length,0)
+  assert.equal(a.rounds,undefined)
+  await assert.rejects(send(a.active,'answer',{turn:s.turn,text:nameOf(q.main.at(-1))}),/tour est terminé/)
 })
 test('Hôte absent, suppression de la dernière session et expiration',async()=>{
   const {send,db,tick,code}=await party()
@@ -291,4 +316,147 @@ test('API JSON, contrôles d’origine, de taille et de format',async()=>{
   const result=await call(body)
   assert.equal(result.status,200)
   assert.match((await result.json()).code,/^[A-Z2-9]{5}$/)
+})
+
+test('Toute la filmographie compte, même après les premiers films populaires',()=>{
+  const s=init('film'),q=bank.byId.get(s.qid)
+  const {qid,starts,deadline}=s
+  assert.equal(nameOf(q.id),'Omar Sy')
+  assert.ok(q.main.length>40)
+  for(const [i,title] of ['Intouchables','Jurassic World','Chocolat','Samba','Le Chant du loup','Nos jours heureux','Knock'].entries()){
+    const who=s.active
+    guess(s,title)
+    assert.equal(s.phase,'play')
+    assert.notEqual(s.active,who)
+    assert.equal(s.deadline,deadline)
+    assert.equal(s.starts,starts)
+    assert.equal(s.qid,qid)
+    const dto=project(s,bank,1,starts+3)
+    assert.equal(dto.left,q.main.length-i-1)
+    assert.ok(dto.answers.every(x=>x.main))
+    assert.ok(!dto.missed&&!dto.rounds)
+  }
+  assert.throws(()=>guess(s,'THE INTOUCHABLES'),/Déjà trouvé/)
+  assert.equal(s.answers.length,7)
+})
+test('Les films joués et réalisés par une même personne restent distincts',()=>{
+  const person=data.sets.film.find(r=>nameOf(r[0])==='Dany Boon')[0]
+  const actor=bank.byId.get(person),director=bank.byId.get(bank.keyOf('director',person))
+  assert.equal(director.id,person)
+  assert.notEqual(director.key,actor.key)
+  for(let i=0;i<2;i++){
+    assert.ok(bank.check(actor,'Murder Mystery 2').id)
+    assert.ok(bank.check(director,'Murder Mystery 2').error)
+    assert.ok(bank.check(director,'Bienvenue chez les Chtis').main)
+    assert.ok(bank.check(actor,'Bienvenue chez les Chtis').main)
+  }
+  const nolan=[...bank.byId.values()].find(q=>q.type==='director'&&nameOf(q.id)==='Christopher Nolan')
+  for(const title of ['Inception','Interstellar','Memento','Tenet','Batman Begins','Oppenheimer','Le Prestige'])assert.ok(bank.check(nolan,title).main,title)
+  assert.ok(bank.check(nolan,'Titanic').error)
+})
+test('Le casting accepte aussi la réalisation et garde son bonus sur les rôles principaux',()=>{
+  for(const [, , ,main,extra,crew] of data.sets.actor){
+    assert.ok(crew.length)
+    assert.ok(crew.every(p=>main.includes(p)||extra.includes(p)))
+  }
+  const s=init('actor'),q=bank.byId.get(s.qid),end=s.deadline
+  assert.equal(nameOf(q.id),'Intouchables')
+  guess(s,'Toledano')
+  assert.equal(project(s,bank,1,s.starts).left,q.main.length)
+  assert.equal(project(s,bank,1,s.starts).answers[0].director,true)
+  assert.throws(()=>guess(s,'Éric Toledano'),/Déjà trouvé/)
+  guess(s,'Omar Sy')
+  assert.equal(s.deadline,end)
+  guess(s,'François Cluzet')
+  assert.equal(s.event.kind,'bonus')
+  assert.equal(s.players[0].hp,3)
+  assert.equal(s.players[1].hp,2)
+  assert.throws(()=>command(s,bank,s.host,{action:'next'},s.event.at+1))
+  nextRound(s)
+  assert.equal(s.round,2)
+  assert.equal(s.active,2)
+})
+test('Tous les duos proposent exactement les films communs aux deux interprètes',()=>{
+  for(const [id,, ,films,,[a,b]] of data.sets.duo){
+    const actorA=bank.byId.get(a),actorB=bank.byId.get(b)
+    assert.ok(actorA&&actorB&&a!==b)
+    assert.deepEqual(new Set(films),new Set(actorA.main.filter(f=>actorB.required.has(f))),nameOf(id))
+    assert.ok(films.length>=5)
+  }
+  const s=init('duo')
+  assert.equal(project(s,bank,1,s.starts).question.pair.length,2)
+})
+test('Une seule transition automatique est possible même si les deux navigateurs reviennent ensemble',async()=>{
+  const {send,tick}=await party()
+  await send(1,'options',{options:{...defaultOptions,mode:'actor'}})
+  const start=await send(1,'start')
+  tick(start.starts+500)
+  let s=start
+  for(const id of bank.byId.get(start.question.id).main){
+    s=await send(s.active,'answer',{turn:s.turn,text:nameOf(id)})
+  }
+  assert.equal(s.event.kind,'bonus')
+  tick(s.resumeAt-1)
+  assert.equal((await send(2,'sync')).phase,'result')
+  tick(s.resumeAt)
+  const [a,b]=await Promise.all([send(2,'sync'),send(1,'sync')])
+  assert.equal(a.revision,b.revision)
+  assert.equal(a.round,2)
+  assert.equal(a.active,b.active)
+  assert.notEqual(a.active,s.event.who)
+  assert.equal(a.players.find(p=>p.id===s.event.who).hp,3)
+  assert.equal(a.deadline,b.deadline)
+})
+test('Le récapitulatif complet est disponible à la fin et ne révèle rien en jeu',()=>{
+  const s=init('film',1,3)
+  const id=s.qid,q=bank.byId.get(id)
+  guess(s,nameOf(q.main[0]))
+  advance(s,s.deadline,bank)
+  nextRound(s)
+  assert.equal(project(s,bank,1,s.starts).rounds,undefined)
+  advance(s,s.deadline,bank)
+  const end=project(s,bank,1,s.deadline)
+  assert.ok(end.winner)
+  assert.equal(end.rounds.length,1)
+  assert.equal(end.rounds[0].question.id,id)
+  assert.equal(end.rounds[0].answers[0].label,nameOf(q.main[0]))
+  assert.equal(end.rounds[0].missed.length,q.main.length-1)
+  assert.equal(advance(s,s.deadline+999999,bank),false)
+  command(s,bank,1,{action:'lobby'},s.deadline+1000000)
+  assert.deepEqual(s.rounds,[])
+})
+
+test('Le dernier navigateur présent suffit pour passer à la suite sans l’hôte',async()=>{
+  const {send,tick}=await party()
+  const start=await send(1,'start')
+  tick(start.deadline)
+  const result=await send(2,'sync')
+  assert.equal(result.phase,'result')
+  tick(result.resumeAt+20)
+  const b=await send(2,'sync')
+  assert.equal(b.phase,'play')
+  assert.equal(b.round,2)
+  assert.equal(b.turn,result.turn+1)
+  tick(b.starts+1000)
+  const a=await send(1,'sync')
+  assert.equal(a.turn,b.turn)
+  assert.equal(a.deadline,b.deadline)
+  assert.deepEqual(a.question,b.question)
+  assert.equal(a.active,b.active)
+})
+test('Des titres abrégés, des doublages français et des numéros de suites sont reconnus',()=>{
+  const check=(name,title,mode='film')=>{
+    const row=bank.sets[mode].find(([q])=>nameOf(q)===name)
+    const result=bank.check(bank.byId.get(bank.keyOf(mode,row[0])),title)
+    assert.ok(result.main,name+' · '+title)
+    return result.id
+  }
+  check('Omar Sy','Soul')
+  check('Dany Boon','La Reine des Neiges')
+  check('Alain Chabat','Shrek 2')
+  check('Vin Diesel','Avengers Endgame')
+  assert.equal(check('Daniel Radcliffe','Harry Potter 5'),check('Daniel Radcliffe','L’ordre du phénix'))
+  assert.notEqual(check('Tom Cruise','Mission Impossible 6'),check('Tom Cruise','Mission Impossible 5'))
+  assert.equal(check('Steven Spielberg','Indiana Jones 2','director'),check('Harrison Ford','Le temple maudit'))
+  assert.notEqual(check('Dwayne Johnson','Vaiana'),check('Dwayne Johnson','Vaiana 2026'))
 })

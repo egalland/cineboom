@@ -1,4 +1,4 @@
-import {defaultOptions,tempos} from './engine.js'
+import {defaultOptions,tempos,intermission} from './engine.js'
 import {Online,SharedScreen} from './rooms.js'
 import {portraits,covers} from './images.js'
 import {decorate, Particles} from './effects.js'
@@ -25,7 +25,9 @@ const lvlNames={easy:'Grand public',all:'Cinéphile'}
 let settings = {...defaults}
 let players = Array.from({length:4},(_,i)=>({name:'Joueur '+(i+1),skin:i}))
 const stage=$('#stage'), answer=$('#answer')
-const modeNames={actor:'Trouve l’acteur',film:'Trouve le film',mix:'Mix surprise'}
+const modeNames={film:'Acteurs',director:'Réalisateurs',actor:'Casting',duo:'Duos',mix:'Mix surprise'}
+const prompts={film:'Trouve un film avec',director:'Trouve un film réalisé par',actor:'Qui joue dans ce film ou le réalise ?',duo:'Un film avec ces deux acteurs ?'}
+const modeHints={film:'Cite les films dans lesquels cette personne a joué.',director:'Cite les films que cette personne a réalisés.',actor:'Donne un nom du casting ou de la réalisation.',duo:'Trouve les films où ces deux personnes ont joué ensemble.',mix:'Les quatre modes se relaient dans un ordre aléatoire.'}
 let profile={name:'',skin:0}
 let local=false, selected, editing, pendingSettings, modal='', wake=null, noteTimer
 let room, state, scene, frameData, requestInFlight=false, activePanel='', busy=false
@@ -49,7 +51,7 @@ function restore(){
     if(!data)return
     if(data.profile&&Number.isInteger(data.profile.skin)&&skins[data.profile.skin]&&typeof data.profile.name==='string')profile=data.profile
     const s=data.settings
-    if([1,2,3].includes(s.lives)&&Object.hasOwn(tempoNames,s.tempo)&&Object.hasOwn(lvlNames,s.level)&&['actor','film','mix'].includes(s.mode)){
+    if([1,2,3].includes(s.lives)&&Object.hasOwn(tempoNames,s.tempo)&&Object.hasOwn(lvlNames,s.level)&&Object.hasOwn(modeNames,s.mode)){
       for(const field of Object.keys(defaults)) if(typeof defaults[field]===typeof s[field]) settings[field]=s[field]
     }
     const a=data.players
@@ -139,17 +141,17 @@ function closeModal(){
 }
 function rules(){
   const steps=[
-    ['clap','Une question pour toute la manche','À ton tour, écris un film avec <b>Omar Sy</b>, par exemple <b>Intouchables</b>. Dans l’autre sens, pour <b>Titanic</b>, écris <b>Kate Winslet</b>.'],
-    ['mango','À toi de jouer','Valide avec <b>Entrée</b>. Si la réponse est bonne et inédite, la bombe passe au suivant. Sinon, réessaie sans attendre. Les accents sont facultatifs.'],
-    ['star','La dernière étoile rapporte une vie','Trouve les rôles principaux ou les films phares du défi. Les autres réponses du catalogue font aussi passer la bombe. Seules les étoiles comptent pour le bonus.'],
-    ['bomb','Une seule mèche','La mèche continue à chaque passage. Si ça explose sur toi, tu perds une vie. Une explosion ou un bonus change le défi. Le dernier en vie gagne !']
+    ['clap','Un seul défi par manche','Pour <b>Omar Sy</b>, cite <b>Intouchables</b>. Pour <b>Spielberg</b>, un film qu’il a réalisé. En <b>Duos</b>, trouve un film avec les deux acteurs.'],
+    ['mango','Passe la bombe','Écris ta réponse puis valide avec <b>Entrée</b>. Une bonne réponse inédite passe la bombe au suivant. Une erreur ? Réessaie vite, la mèche continue !'],
+    ['star','Le dernier gagne une vie','Tous les films répertoriés comptent. En <b>Casting</b>, trouve les rôles principaux pour le bonus. Les seconds rôles et la réalisation font aussi passer la bombe.'],
+    ['bomb','La mèche est commune','Si la bombe explose sur toi, tu perds une vie. Après un bonus ou une explosion, la manche suivante démarre toute seule. Le dernier en vie gagne !']
   ]
   showModal('rules','Règles du jeu',`<p class="lead">De 2 à 8 joueurs, en ligne ou sur le même écran.</p><div class="steps">${steps.map(([src,title,copy])=>`<div>${picture(src)}<p><b>${title}</b>${copy}</p></div>`).join('')}</div>
     <button class="cta" data-do="close">Compris !</button><button class="quiet" data-do="about">Catalogue et crédits</button>`)
 }
 function about(){
   showModal('about','Catalogue et crédits',`<div class="credits">
-  <p>Les 469 films et 245 interprètes proposés en défi ont chacun une sélection de 2 à 6 réponses principales. La liste étendue vient de <a href="https://www.wikidata.org/wiki/Property:P161" target="_blank" rel="noopener noreferrer">Wikidata</a>. Elle peut être incomplète. Les prénoms aident à départager les homonymes.</p>
+  <p>Le jeu propose 1 205 défis et 13 758 films. Tous les films de chaque fiche sont jouables, y compris les voix répertoriées. Les crédits de distribution et de réalisation viennent de <a href="https://www.wikidata.org/" target="_blank" rel="noopener noreferrer">Wikidata</a>. Cette sélection peut être incomplète. Précise le prénom en cas d’homonymie ou l’année si deux films portent le même nom.</p>
   <p>Les illustrations de films sont originales et classées par thème. Les portraits viennent de <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>. Touche une photo pour retrouver son auteur et sa licence.</p>
   <p>Les réglages et pseudos restent sur cet appareil. En ligne, la salle conserve aussi les pseudos, les avatars et les réponses validées. Elle expire après six heures d’inactivité.</p>
   <p>Animation 3D avec Three.js et Blender. Typographies Outfit et Lilita One. <a href="https://github.com/egalland/cineboom" target="_blank" rel="noopener noreferrer">Code du jeu sur GitHub</a>.</p></div><button class="ghost" data-do="rules">Retour aux règles</button>`)
@@ -207,7 +209,7 @@ function settingsModal(){
   const choice=(key,title,values)=>`<fieldset><legend>${title}</legend><div class="choices">${Object.entries(values).map(([v,label])=>`<button data-do="setting" data-key="${key}" data-val="${v}">${label}</button>`).join('')}</div><p id="hint-${key}" class="hint"></p></fieldset>`
   const toggle=(key,title)=>`<label class="switch">${title}<input type="checkbox" role="switch" data-setting="${key}" ${settings[key]?'checked':''}></label>`
   showModal('settings','Réglages',`
-    ${choice('mode','Mode de jeu',{film:'Films',actor:'Acteurs',mix:'Mix'})}
+    ${choice('mode','Mode de jeu',{...modeNames,director:'Réals',mix:'Mix'})}
     ${choice('lives','Vies par joueur',{1:'1 vie',2:'2 vies',3:'3 vies'})}
     ${choice('tempo','Rythme de la partie',tempoNames)}
     ${choice('level','Difficulté',lvlNames)}
@@ -220,7 +222,8 @@ function updateSettings(){
   for(const b of dialog.querySelectorAll('[data-key]'))b.setAttribute('aria-pressed',String(s[b.dataset.key])===b.dataset.val)
   const [min,max]=tempos[s.tempo]
   $('#hint-tempo').textContent=`Une mèche de ${min/1000} à ${max/1000} secondes par manche.`
-  $('#hint-level').textContent=s.level==='easy'?'133 films et 148 interprètes très connus.':'Tous les défis, 469 films et 245 interprètes.'
+  $('#hint-mode').textContent=modeHints[s.mode]
+  $('#hint-level').textContent=s.level==='easy'?'Des sujets connus, sans limiter les réponses.':'Tous les sujets, y compris les moins connus.'
 }
 async function holdScreen() {
   if(!navigator.wakeLock || wake || document.hidden)return
@@ -387,21 +390,29 @@ async function pause(){
 function dismiss(){
   if(busy&&['create','join'].includes(modal))return
   if(modal==='quit'&&state?.pausedAt){pauseMenu();return}
-  if(modal==='credit'&&creditReturn){historyList();return}
+  if(modal==='credit'&&creditReturn){historyList(reviewRound);return}
   if(['join','retry'].includes(modal)&&location.hash)history.replaceState(null,'',location.pathname+location.search)
   closeModal()
   if(state?.pausedAt)room.send({action:'resume'}).catch(e=>toast(e.message))
   if(live&&state?.phase==='play')focusAnswer()
 }
 
-let creditReturn=false
+let creditReturn=false,reviewRound
 const actorMedia=item=>Object.hasOwn(portraits,item.id)
+function preloadQuestion(question){
+  for(const person of question.pair||[question]){
+    if(!actorMedia(person))continue
+    const img=new Image()
+    img.referrerPolicy='no-referrer'
+    img.src='https://upload.wikimedia.org/'+portraits[person.id][0]
+  }
+}
 function media(item,isFilm){
   const label=escapeHTML(item.label),id=item.id
   if(!isFilm&&actorMedia(item)){
     const [path,by,license]=portraits[id]
     return `<button type="button" class="media photo" data-do="credit" data-id="${id}" aria-label="Crédit du portrait de ${label}" title="${escapeHTML(by+' · '+license)}">
-      <img referrerpolicy="no-referrer" alt="${label}" src="https://upload.wikimedia.org/${path}"><i>i</i></button>`
+      ${monogram(item.label)}<img referrerpolicy="no-referrer" alt="${label}" src="https://upload.wikimedia.org/${path}"><i>i</i></button>`
   }
   if(isFilm&&Object.hasOwn(covers,id)){
     const i=covers[id],url='./assets/atlas'+Math.floor(i/16)+'.webp'
@@ -426,7 +437,8 @@ function credit(id){
   const [path,by,license,url]=portraits[id]
   const commons='https://commons.wikimedia.org/wiki/File:'+path.split('/').at(path.includes('/thumb/')?-2:-1)
   const link=(url,copy)=>`<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(copy)}</a>`
-  const item=[state.question,...state.answers,...(state.missed||[])].find(x=>x.id===id)
+  const source=modal==='history'&&reviewRound||state
+  const item=[source.question,...(source.question.pair||[]),...source.answers,...(source.missed||[])].find(x=>x.id===id)
   if(!item)return
   creditReturn=modal==='history'
   showModal('credit','Crédit photo',`<div class="credits attribution">
@@ -469,12 +481,13 @@ function animateTurn(p,kind){
 function receive(s){
   const previous=state
   state=s
-  const change=previous?.phase!==s.phase
+  const change=previous?.phase!==s.phase||previous?.round!==s.round
   const newTurn=change||previous?.turn!==s.turn
   if(change){
     closeModal()
     releaseScreen()
     live=false
+    reviewRound=null
     podium=false
     activePanel=''
     count=0
@@ -488,7 +501,7 @@ function receive(s){
     return
   }
   if(s.phase==='result'){
-    if(newTurn)showResult()
+    if(newTurn){showResult();clock()}
     else if(previous?.host!==s.host)resultAction()
     return
   }
@@ -496,11 +509,13 @@ function receive(s){
     $('.stage-block').prepend(stage)
     $('#result').replaceChildren()
     view('playfield')
+    preloadQuestion(s.question)
     $('#round').innerHTML=`<span>Manche ${s.round}</span><div class="fuse-track" aria-hidden="true"><i></i></div>`
     $('#live').hidden=true
     $('#prompt').innerHTML=''
     $('#submitted').innerHTML=''
     nextTick=0
+    $('#count')?.remove()
   }
   if(paused)releaseScreen()
   else if(change||previous?.pausedAt)holdScreen()
@@ -532,45 +547,60 @@ function score(){
     </div>`).join('')
 }
 function turn(){
-  const s=state,q=s.question,film=q.type==='film'
+  const s=state,q=s.question,film=q.type!=='actor'
   const first=$('#prompt').dataset.id!==q.id||!$('#prompt').children.length
-  const len=q.label.length
   if(first){
     $('#prompt').dataset.id=q.id
-    $('#prompt').innerHTML=`${media(q,!film)}<div class="question">
-      <p>${film?'Trouve un film avec':'Qui joue dans ce film ?'}</p>
-      <h3 class="${len>38?'xl':len>23?'long':''}">${pretty(q.label)}${film?'':` <small>${q.year}</small>`}</h3>
+    const title=q.pair?q.pair.map(x=>pretty(x.label)).join('<br>'):pretty(q.label)
+    const photo=q.pair?`<div class="pair-photos">${q.pair.map(x=>media(x,false)).join('')}</div>`:media(q,!film)
+    const len=q.label.length
+    $('#prompt').innerHTML=`${photo}<div class="question">
+      <p>${prompts[q.type]}</p>
+      <h3 class="${len>38?'xl':len>23?'long':''}">${title}${film?'':` <small>${q.year}</small>`}</h3>
       <div class="progress"></div></div>`
   }
-  const n=s.left
-  const remaining=film?(n===1?'film phare':'films phares'):(n===1?'rôle principal':'rôles principaux')
-  $('.progress').innerHTML=`<span class="stars" aria-label="${s.total-n} sur ${s.total}">${Array.from({length:s.total},(_,i)=>`<i class="${i<s.total-n?'lit':''}">★</i>`).join('')}</span>
-    <span>${n} ${remaining} à trouver</span>`
+  const n=s.left,found=s.total-n
+  const meter=$('.progress')
+  if(film){
+    if(first)meter.innerHTML='<span class="reel-count"></span><span class="film-track" aria-hidden="true"><i></i></span>'
+    $('.reel-count').textContent=found+' / '+s.total+' films trouvés'
+    $('.film-track i').style.transform='scaleX('+(found/s.total)+')'
+  }else{
+    meter.innerHTML=`<span class="stars" aria-label="${found} sur ${s.total}">${Array.from({length:s.total},(_,i)=>`<i class="${i<found?'lit':''}">★</i>`).join('')}</span>
+      <span>${n} ${n===1?'rôle principal':'rôles principaux'} à trouver</span>`
+  }
   const recent=s.answers.at(-1)
   $('#submitted').innerHTML=recent?`<div class="latest">
     ${media(recent,film)}
-    <div><small>${nameOf(player(recent.who))} ${recent.main?'★':'✓'}</small><b>${pretty(recent.label)}</b></div>
+    <div><small>${nameOf(player(recent.who))} ${recent.main&&!film?'★':'✓'}${recent.director?' · Réalisation':''}</small><b>${pretty(recent.label)}</b></div>
     <button class="log" data-do="history" aria-label="Voir les réponses validées">${icon('book')}${s.answers.length}</button>
-    </div>`:`<span class="reward">${icon('heart')} +1 vie pour la dernière étoile</span>`
+    </div>`:`<span class="reward">${icon('heart')} ${film?'+1 vie si tu complètes la liste':'+1 vie pour la dernière étoile'}</span>`
   const canAnswer=own()
   answer.disabled=!canAnswer
-  answer.placeholder=canAnswer?(film?'Écris le titre du film…':'Écris le nom de l’acteur…'):player(s.active).name+' réfléchit…'
+  answer.placeholder=canAnswer?(film?'Écris le titre du film…':'Écris un nom…'):player(s.active).name+' réfléchit…'
   $('#send').disabled=!canAnswer
   $('#answer-form').classList.toggle('watch',!canAnswer)
   if(canAnswer)focusAnswer()
   else answer.blur()
-  announce((recent?recent.label+' ! ':'')+(canAnswer?'À toi de jouer. ':whose(player(s.active))+player(s.active).name+'. ')+(film?'Trouve un film avec ':'Qui joue dans ')+q.label+' ?')
+  announce((recent?recent.label+' ! ':'')+(canAnswer?'À toi de jouer. ':whose(player(s.active))+player(s.active).name+'. ')+prompts[q.type]+' '+q.label)
 }
-function historyList(){
-  const {answers,question,missed}=state
-  const films=question.type==='film'
+function historyList(source=state){
+  reviewRound=source
+  const {answers,question,missed}=source
+  const films=question.type!=='actor'
+  const choices=podium?[...(state.rounds||[]),state]:[]
   const row=(item,found)=>`<li>${media(item,films)}<div><b>${pretty(item.label)}</b>
-    <p>${found?nameOf(player(item.who))+(item.main?' · ★':' · ✓'):'À trouver'}</p></div></li>`
-  showModal('history','Réponses de la manche',`
+    <p>${found?nameOf(player(item.who))+(item.main&&!films?' · ★':' · ✓')+(item.director?' · Réalisation':''):'Non trouvé'}</p></div></li>`
+  showModal('history',podium?'Récap des manches':'Réponses de la manche',`
+    ${choices.length>1?`<select class="field" id="review-round" aria-label="Manche à revoir">${choices.map((r,i)=>`<option value="${i}" ${r.round===source.round?'selected':''}>${r.round} · ${pretty(r.question.label)}</option>`).join('')}</select>`:''}
     <p class="lead">${pretty(question.label)} · ${answers.length} réponse${plural(answers.length)}</p>
-    <ul class="entries">${[...answers].reverse().map(x=>row(x,true)).join('')}${missed?.map(x=>row(x,false)).join('')||''}</ul>
+    <ul class="entries" tabindex="0" aria-label="Liste des réponses">${[...answers].reverse().map(x=>row(x,true)).join('')}${missed?.map(x=>row(x,false)).join('')||''}</ul>
     ${!missed&&!answers.length?'<p>La première réponse reste à trouver !</p>':''}
     <button class="ghost" data-do="close">Retour</button>`)
+  $('#review-round')?.addEventListener('change',e=>{
+    historyList(choices[Number(e.target.value)])
+    $('#review-round')?.focus()
+  })
 }
 function focusAnswer(){
   if(!dialog.open&&own()&&!answer.disabled&&matchMedia('(pointer: fine)').matches)answer.focus({preventScroll:true})
@@ -579,7 +609,20 @@ function clock(){
   if(!state)return
   const s=state
   if(s.phase==='result'){
-    if(!s.winner&&!isHost()&&$('#next')?.disabled&&now()>=s.event.at+5100)resultAction()
+    if(podium)return
+    const time=now(),left=Math.max(0,s.resumeAt-time)
+    const value=$('.auto-round b')
+    if(value){
+      const seconds=String(Math.ceil(left/1000))
+      if(value.textContent!==seconds)value.textContent=seconds
+      $('.auto-line i').style.transform='scaleX('+Math.min(1,left/intermission)+')'
+    }
+    if(!left){
+      if(value)value.parentElement.textContent='C’est parti !'
+      if(s.winner){closeModal();winner()}
+      else if(room.local){if(!document.hidden)room.sync()}
+      else if(!room.syncing&&!room.failures&&time>=nextTick){nextTick=time+550;room.sync()}
+    }
     return
   }
   if(s.phase!=='play'||s.pausedAt)return
@@ -598,9 +641,10 @@ function clock(){
         counter.className='count'
         $('#live').before(counter)
       }
-      counter.innerHTML=`<span>${sec}</span>`
-      sound.count()
-      announce(String(sec))
+      const text=s.round===1?String(sec):'GO !'
+      counter.innerHTML=`<span>${text}</span>`
+      if(s.round===1)sound.count()
+      announce(text)
     }
     return
   }
@@ -664,21 +708,22 @@ function showResult(){
   const p=player(s.event.who)
   const boom=s.event.kind==='boom',bonus=s.event.kind==='bonus'
   const headline=p.name+(boom?(p.hp?' perd une vie !':' perd sa dernière vie !'):bonus?' gagne une vie !':' a quitté la salle.')
-  const last=s.answers.at(-1),film=s.question.type==='film'
+  const last=s.answers.at(-1),film=s.question.type!=='actor'
+  const sample=s.missed.slice(0,3)
+  nextTick=0
   view('result')
   $('#count')?.remove()
   $('#result').innerHTML=`<div class="result-frame outcome" ${tint(p)}>
     <h2 class="round-label">Manche ${s.round}</h2>
     <div class="cinematic"></div>
     <div class="verdict">
-      <h3>${escapeHTML(headline)}</h3>
+      <h3>${pretty(headline)}</h3>
       ${bonus||boom?hearts(p.hp,s.settings.lives):''}
     </div>
     <div class="recap">
       <div class="recap-name">${pretty(s.question.label)}</div>
-      ${bonus?`<div class="last-star">${media(last,film)}<div><small>★ Dernière étoile</small><b>${pretty(last.label)}</b></div></div>`:
-        `<p>${s.missed.length?'Il manquait':'Défi terminé'}</p><div class="missed">${s.missed.map(m=>`<div>${media(m,film)}<span>${pretty(m.label)}</span></div>`).join('')}</div>`}
-      ${s.answers.length?`<button class="quiet" data-do="history">${icon('book')}Voir ${s.answers.length===1?'la réponse':'les '+s.answers.length+' réponses'}</button>`:''}
+      ${bonus?`<div class="last-star">${media(last,film)}<div><small>★ ${film?'Dernier film':'Dernière étoile'}</small><b>${pretty(last.label)}</b></div></div>`:
+        `<p>${s.missed.length>3?'Tu pouvais aussi dire…':s.missed.length?'Il manquait…':'Défi terminé'}</p><div class="missed">${sample.map(m=>`<div>${media(m,film)}<span>${pretty(m.label)}</span></div>`).join('')}</div>`}
     </div>
     <div class="result-actions"></div>
   </div>`
@@ -702,11 +747,10 @@ function resultAction(){
   if(podium){
     wrap.innerHTML=room.local?`<button class="cta" data-do="play">${icon('refresh')}Rejouer</button><button class="quiet" data-do="home">Changer de joueurs</button>`:
       isHost()?`<button class="cta" data-do="reopen">${icon('refresh')}Retour à la salle</button>`:'<p>En attente du retour à la salle…</p>'
-  }else if(s.winner){
-    wrap.innerHTML=`<button class="cta" data-do="podium">${icon('crown')}Voir le podium</button>`
-  }else {
-    const can=isHost()||now()>=s.event.at+5100
-    wrap.innerHTML=`<button id="next" class="cta" data-do="next" ${can?'':'disabled'}>${icon('play')}${can?'Manche suivante':'En attente de l’hôte…'}</button>`
+    wrap.innerHTML+=`<button class="quiet" data-do="history">${icon('book')}Revoir les manches</button>`
+  }else{
+    wrap.innerHTML=`<div class="auto-round"><span>${s.winner?'Podium':'Manche '+(s.round+1)} dans <b>${Math.max(0,Math.ceil((s.resumeAt-now())/1000))}</b> s</span>
+      <div class="auto-line" aria-hidden="true"><i></i></div></div>`
   }
 }
 function winner(){
@@ -717,7 +761,7 @@ function winner(){
   const ordered=[p,...s.order.map(player)]
   $('#result').innerHTML=`<div class="result-frame final" ${tint(p)}>
     <div class="cinematic">${icon('crown')}</div>
-    <h2 class="win-title">${nameOf(p)} gagne !</h2>
+    <h2 class="win-title">${nameOf(p)} gagne !</h2>
     <p class="lead">${s.round} manche${plural(s.round)} jouée${plural(s.round)}</p>
     <ol class="ranking">${ordered.map((x,i)=>`<li><b>${i+1}</b>${picture(skins[x.skin][0])}<span class="name">${nameOf(x)}</span><span>${x.points} réponse${plural(x.points)}</span></li>`).join('')}</ol>
     <div class="result-actions"></div></div>`
@@ -731,7 +775,7 @@ document.addEventListener('click',async e=>{
   if(!btn||btn.disabled||btn.closest('[hidden]'))return
   const {do:cmd,id,mode,key,val}=btn.dataset
   sound.unlock()
-  if(!['sound','play','start','next','podium'].includes(cmd))sound.tap()
+  if(!['sound','play','start'].includes(cmd))sound.tap()
   try{
     switch(cmd){
     case 'rules':rules();break
@@ -799,11 +843,10 @@ document.addEventListener('click',async e=>{
     }
     case 'confirm-kick':await room.send({action:'kick',member:Number(id)});closeModal();break
     case 'play':await playLocal();break
-    case 'start':case 'next':
+    case 'start':
       btn.disabled=true
       try{await room.send({action:cmd,turn:state.turn})}finally{btn.disabled=false}
       break
-    case 'podium':winner();break
     case 'reopen':await room.send({action:'lobby'});break
     case 'pause':await pause();break
     case 'credit':credit(id);break

@@ -15,7 +15,7 @@ export class SharedScreen{
   }
   sync(){
     if(!this.s)return
-    if(advance(this.s,Date.now()))this.emit()
+    if(advance(this.s,Date.now(),this.bank))this.emit()
   }
   emit(){
     const s=this.s
@@ -24,7 +24,7 @@ export class SharedScreen{
   async send(input){
     const now=Date.now(),s=this.s
     if(!s)return
-    if(advance(s,now)){this.emit();return}
+    if(advance(s,now,this.bank)){this.emit();return}
     const id=input.action==='answer'?s.active:s.host
     command(s,this.bank,id,input,now,Math.random,true)
     this.emit()
@@ -90,7 +90,7 @@ export class Online{
     this.status('')
     if(data.same)return
     this.revision=data.revision
-    this.active=data.phase==='play'
+    this.active=data.phase==='play'||(data.phase==='result'&&!data.winner)
     this.render(data,this.offset)
   }
   async send(input){

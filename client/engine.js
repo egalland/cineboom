@@ -1,5 +1,7 @@
 // Le même moteur tourne dans le Worker et sur l’appareil en mode local.
 // Aucune heure, réponse acceptée ou attribution de vie ne vient d’un client distant.
+export const intermission=4000
+export const categories=['film','director','actor','duo']
 export const tempos={rapide:[20000,32000],normal:[35000,55000],long:[60000,90000]}
 export const defaultOptions={mode:'film',level:'easy',tempo:'normal',lives:2}
 export function normalize(value){
@@ -9,9 +11,18 @@ export function normalize(value){
 const pack=s=>s.replaceAll(' ','')
 function titleForms(s){
   const n=normalize(s)
-  const clean=n.replace(/^(le|la|les|l|un|une|des|du|the|an|a) /,'')
-  const numbers=n.replace(/\b(iii|iv|ii|vi|vii|viii|ix)\b/g,r=>({ii:2,iii:3,iv:4,vi:6,vii:7,viii:8,ix:9})[r])
-  return [n,clean,numbers,n.replace(/\bet\b/g,'and'),n.replace(/\band\b/g,'et')].map(pack)
+  const roman={ii:2,iii:3,iv:4,v:5,vi:6,vii:7,viii:8,ix:9,x:10}
+  const numbers=n.replace(/\b(viii|vii|iii|iv|ii|vi|ix|v|x)\b/g,r=>roman[r])
+  const forms=new Set()
+  for(const name of [n,numbers]){
+    const clean=name.replace(/^(le|la|les|l|un|une|des|du|the|an|a) /,'')
+    for(const text of [name,clean]){
+      forms.add(pack(text))
+      forms.add(pack(text.replace(/\bet\b/g,'and')))
+      forms.add(pack(text.replace(/\band\b/g,'et')))
+    }
+  }
+  return forms
 }
 function personForms(s){
   const n=normalize(s), bits=n.split(' ')
@@ -50,38 +61,45 @@ function closeSpelling(a,b) {
 export function catalog(source){
   const {labels,sets}=source
   const byId=new Map(),lookup=new Map()
+  // Un même artiste peut être proposé pour son jeu ou sa réalisation.
+  // Les codes historiques restent utilisables par les salles déjà ouvertes.
+  const keyOf=(type,id)=>type==='director'?'director:'+id:id
   for(const [type,rows] of Object.entries(sets)){
-    for(const [id,easy,year,main,extra] of rows){
-      byId.set(id,{type,id,easy,year,main,extra})
+    for(const [id,easy,year,main,extra,people=[]] of rows){
+      const key=keyOf(type,id)
+      byId.set(key,{type,id,key,easy,year,main,extra,people,required:new Set(main)})
     }
   }
   const short=id=>({id,label:labels[id][0]})
   function index(q) {
-    if(lookup.has(q.id))return lookup.get(q.id)
+    if(lookup.has(q.key))return lookup.get(q.key)
     const keys=new Map()
-    const ambiguous=new Set()
+    const ambiguous=new Set(),priority=new Map()
     for(const id of [...q.main,...q.extra]){
       for(const value of labels[id]){
         const forms=q.type==='actor'?personForms(value):titleForms(value)
+        const full=pack(normalize(value))
         for(const key of forms){
-          if(!key||key.length<2)continue
-          const old=keys.get(key)
-          if(old&&old!==id){
-            // Le nom d’une tête d’affiche prime sur un homonyme hors liste.
-            if(q.main.includes(old)&&!q.main.includes(id))continue
-            ambiguous.add(key)
-          }else keys.set(key,id)
+          if(!key||(key.length<2&&q.type==='actor'))continue
+          // Le titre complet prime sur les raccourcis et les articles omis.
+          const rank=(value===labels[id][0]&&key===full?4:0)
+            +(q.required.has(id)?2:0)+(key===full?1:0)
+          if(!priority.has(key)||priority.get(key)<rank){
+            priority.set(key,rank)
+            keys.set(key,id)
+            ambiguous.delete(key)
+          }else if(priority.get(key)===rank&&keys.get(key)!==id)ambiguous.add(key)
         }
       }
     }
     if(lookup.size>48)lookup.clear()
     const data={keys,ambiguous}
-    lookup.set(q.id,data)
+    lookup.set(q.key,data)
     return data
   }
   function check(q,text){
     const value=pack(normalize(text))
-    if(value.length<2||value.length>112)return {error:'Saisis une réponse plus précise.'}
+    if(!value||(q.type==='actor'&&value.length<2)||value.length>112)return {error:'Saisis une réponse plus précise.'}
     const {keys,ambiguous}=index(q)
     if(ambiguous.has(value))return {error:q.type==='actor'?'Précise le prénom.':'Précise le titre du film.'}
     let id=keys.get(value)
@@ -94,9 +112,9 @@ export function catalog(source){
       }
     }
     if(!id)return {error:'Réponse non reconnue. Réessaie !'}
-    return {...short(id),main:q.main.includes(id)}
+    return {...short(id),main:q.required.has(id)}
   }
-  return {sets,byId,short,check}
+  return {sets,byId,keyOf,short,check}
 }
 
 export class GameError extends Error {
@@ -105,7 +123,7 @@ export class GameError extends Error {
 function requireGame(test,msg,status){if(!test)throw new GameError(msg,status)}
 function settings(values){
   const {mode,level,lives,tempo}=values||{}
-  requireGame(['film','actor','mix'].includes(mode)&&['easy','all'].includes(level)&&[1,2,3].includes(lives)&&Object.hasOwn(tempos,tempo),'Réglages invalides.')
+  requireGame([...categories,'mix'].includes(mode)&&['easy','all'].includes(level)&&[1,2,3].includes(lives)&&Object.hasOwn(tempos,tempo),'Réglages invalides.')
   return {mode,level,lives,tempo}
 }
 function cleanName(s){
@@ -132,19 +150,26 @@ export function enter(state,profile){
 }
 function choose(s,bank,rng){
   let mode=s.settings.mode
+  const previous=bank.byId.get(s.qid)
   if(mode==='mix'){
-    if(s.pending){mode=s.pending;s.pending=null}
-    else {mode=rng()<.5?'film':'actor';s.pending=mode==='actor'?'film':'actor'}
+    if(!Array.isArray(s.pending)||!s.pending.length)s.pending=[...categories]
+    const other=s.pending.filter(type=>type!==previous?.type)
+    const pool=other.length?other:s.pending
+    mode=pool[Math.floor(rng()*pool.length)]
+    s.pending=s.pending.filter(type=>type!==mode)
   }
-  const choices=bank.sets[mode].filter(x=>s.settings.level==='all'||x[1])
-  let fresh=choices.filter(x=>!s.history.includes(x[0]))
+  const choices=bank.sets[mode].filter(x=>s.settings.level==='all'||x[1]).map(x=>bank.keyOf(mode,x[0]))
+  const history=new Set(s.history)
+  let fresh=choices.filter(key=>!history.has(key))
   if(!fresh.length){
-    s.history=s.history.filter(id=>bank.byId.get(id)?.type!==mode)
-    fresh=choices.filter(x=>x[0]!==s.qid)
+    s.history=s.history.filter(key=>bank.byId.get(key)?.type!==mode)
+    fresh=choices
   }
-  const id=fresh[Math.floor(rng()*fresh.length)][0]
-  s.history.push(id)
-  return id
+  const changed=fresh.filter(key=>bank.byId.get(key).id!==previous?.id)
+  const pool=changed.length?changed:fresh
+  const key=pool[Math.floor(rng()*pool.length)]
+  s.history.push(key)
+  return key
 }
 function next(s,id){
   const i=s.players.findIndex(p=>p.id===id)
@@ -155,6 +180,9 @@ function next(s,id){
   return 0
 }
 function round(s,bank,now,rng,first=false){
+  // Conserver les identifiants suffit pour relire les manches après le podium.
+  if(first)s.rounds=[]
+  else (s.rounds??=[]).push({round:s.round,qid:s.qid,answers:s.answers})
   const [min,max]=tempos[s.settings.tempo]
   const qid=choose(s,bank,rng)
   s.qid=qid
@@ -163,7 +191,7 @@ function round(s,bank,now,rng,first=false){
   s.phase='play'
   s.event=null
   s.answers=[]
-  s.starts=now+(first?3000:2400)
+  s.starts=now+(first?3000:650)
   s.deadline=s.starts+Math.floor(min+rng()*(max-min+1))
   s.pausedAt=0
   s.active=first?s.players[Math.floor(rng()*s.players.length)].id:next(s,s.active)
@@ -181,7 +209,11 @@ function finish(s,kind,p,now){
   const alive=s.players.filter(u=>u.hp>0&&!u.left)
   s.winner=alive.length===1?alive[0].id:null
 }
-export function advance(s,now){
+export function advance(s,now,bank,rng=Math.random){
+  if(s.phase==='result'&&!s.winner&&now>=s.event.at+intermission){
+    round(s,bank,now,rng)
+    return true
+  }
   if(s.phase!=='play'||s.pausedAt||now<s.deadline)return false
   finish(s,'boom',s.players.find(p=>p.id===s.active),now)
   return true
@@ -250,7 +282,8 @@ export function command(s,bank,id,input,now,rng=Math.random,local=false){
       requireGame(!duplicate,'Déjà trouvé par '+s.players.find(p=>p.id===duplicate?.who)?.name+' !')
       s.answers.push({id:guess.id,who:id,main:guess.main})
       me.points++
-      if(guess.main&&s.answers.filter(a=>a.main).length===q.main.length){
+      // Recalcul aussi pour une salle ouverte avant l’extension des filmographies.
+      if(guess.main&&s.answers.length>=q.main.length&&s.answers.filter(a=>q.required.has(a.id)).length===q.main.length){
         finish(s,'bonus',me,now)
       } else {
         s.active=next(s,id)
@@ -258,15 +291,11 @@ export function command(s,bank,id,input,now,rng=Math.random,local=false){
       }
       break
     }
-    case 'next':
-      requireGame(s.phase==='result'&&!s.winner&&input.turn===s.turn,'La manche a changé.',409)
-      requireGame(local||host||now-s.event.at>=5000,'La prochaine manche sera disponible dans un instant.',409)
-      round(s,bank,now,rng)
-      break
     case 'lobby':
       requireGame(host&&s.phase!=='lobby','Seul le créateur peut réunir la salle.',403)
       s.players=s.players.filter(p=>!p.left)
       s.phase='lobby'
+      s.rounds=[]
       s.winner=null;s.event=null;s.answers=[];s.order=[];s.pausedAt=0
       s.turn++
       break
@@ -283,15 +312,27 @@ export function command(s,bank,id,input,now,rng=Math.random,local=false){
     default:throw new GameError('Action inconnue.')
   }
 }
+function describeRound(s,bank,reveal){
+  const q=bank.byId.get(s.qid)
+  const found=new Set(s.answers.map(a=>a.id))
+  const answers=s.answers.map(a=>({...a,label:bank.short(a.id).label,main:q.required.has(a.id),
+    ...(q.type==='actor'&&q.people.includes(a.id)?{director:true}:{})}))
+  const remaining=q.main.filter(id=>!found.has(id))
+  const question={...bank.short(q.id),type:q.type,year:q.year}
+  if(q.type==='duo')question.pair=q.people.map(bank.short)
+  const data={round:s.round,question,total:q.main.length,left:remaining.length,answers}
+  if(reveal)data.missed=remaining.map(bank.short)
+  return data
+}
 export function project(s,bank,me,now){
   const state={players:s.players,host:s.host,settings:s.settings,phase:s.phase,me,now,turn:s.turn}
   if(s.phase==='lobby')return state
-  const q=bank.byId.get(s.qid)
-  const answers=s.answers.map(a=>({...a,label:bank.short(a.id).label}))
-  const remaining=q.main.filter(id=>!answers.some(a=>a.id===id))
-  Object.assign(state,{active:s.active,round:s.round,starts:s.starts,deadline:s.deadline,
-    pausedAt:s.pausedAt,question:{...bank.short(q.id),type:q.type,year:q.year},
-    total:q.main.length,left:remaining.length,answers})
-  if(s.phase==='result')Object.assign(state,{event:s.event,winner:s.winner,order:s.order,missed:remaining.map(bank.short)})
+  const ended=s.phase==='result'
+  Object.assign(state,{active:s.active,starts:s.starts,deadline:s.deadline,pausedAt:s.pausedAt},
+    describeRound(s,bank,ended))
+  if(ended){
+    Object.assign(state,{event:s.event,winner:s.winner,order:s.order,resumeAt:s.event.at+intermission})
+    if(s.winner)state.rounds=(s.rounds||[]).map(r=>describeRound(r,bank,true))
+  }
   return state
 }

@@ -72,9 +72,9 @@ export async function online(db,bank,input,clock=Date.now){
     if(!id)throw new GameError('Tu n’es plus dans la salle.',403)
     if(now-row.members[id].seen>=11000){row.members[id].seen=now;change=true}
     if(now-row.members[s.host].seen>46000&&s.host!==id){s.host=id;change=true}
-    const expired=advance(s,now)
-    change=change||expired
-    if((!expired||action==='leave')&&action!=='sync'&&action!=='join'){
+    const advanced=advance(s,now,bank)
+    change=change||advanced
+    if((!advanced||action==='leave')&&action!=='sync'&&action!=='join'){
       command(s,bank,id,input,now)
       change=true
       if(action==='leave')delete row.members[id]

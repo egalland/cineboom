@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#160c34">
-  <meta name="description" content="Joue en ligne de 2 à 8. Écris un film ou un acteur, passe la bombe, et trouve la dernière réponse principale pour gagner une vie.">
+  <meta name="description" content="Joue en ligne de 2 à 8. Cite des films, des acteurs ou des réalisateurs. Passe la bombe avant l’explosion et enchaîne les manches avec tes amis.">
   <title>CinéBoom — Passe la bombe !</title>
   <meta property="og:title" content="CinéBoom">
   <meta property="og:description" content="Une bombe, des films, des amis. Qui aura le dernier mot ?">
@@ -50,18 +50,28 @@
         <div class="mode-list" role="group" aria-labelledby="mode-title">
           <button class="mode" data-do="mode" data-mode="film" aria-pressed="true">
             <span class="check" aria-hidden="true"><i data-icon="check"></i></span>
+            <img class="asset" src="./assets/star.webp" alt="">
+            <strong>Acteurs</strong><small>Cite leurs films</small>
+          </button>
+          <button class="mode" data-do="mode" data-mode="director" aria-pressed="false">
+            <span class="check" aria-hidden="true"><i data-icon="check"></i></span>
             <img class="asset" src="./assets/clap.webp" alt="">
-            <strong>Trouve le film</strong><small>À partir d’un acteur</small>
+            <strong>Réal<span>isateur</span>s</strong><small>Cite leurs films</small>
           </button>
           <button class="mode" data-do="mode" data-mode="actor" aria-pressed="false">
             <span class="check" aria-hidden="true"><i data-icon="check"></i></span>
-            <img class="asset" src="./assets/star.webp" alt="">
-            <strong>Trouve l’acteur</strong><small>À partir d’un film</small>
+            <img class="asset" src="./assets/reel.webp" alt="">
+            <strong>Casting</strong><small>Acteurs et réal</small>
+          </button>
+          <button class="mode" data-do="mode" data-mode="duo" aria-pressed="false">
+            <span class="check" aria-hidden="true"><i data-icon="check"></i></span>
+            <img class="asset" src="./assets/popcorn.webp" alt="">
+            <strong>Duos</strong><small>Films en commun</small>
           </button>
           <button class="mode" data-do="mode" data-mode="mix" aria-pressed="false">
             <span class="check" aria-hidden="true"><i data-icon="check"></i></span>
             <img class="asset" src="./assets/dice.webp" alt="">
-            <strong>Mix surprise</strong><small>Les deux sens</small>
+            <strong>Mix surprise</strong><small>Les 4 modes</small>
           </button>
         </div>
       </section>
